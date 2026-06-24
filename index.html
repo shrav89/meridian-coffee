@@ -56,6 +56,8 @@
     display:inline-grid;place-items:center;border-radius:999px;
     background:var(--accent);color:#241a06;padding:0 5px;
   }
+  @keyframes bump{0%{transform:scale(1)}30%{transform:scale(1.35)}100%{transform:scale(1)}}
+  .cart-btn .count.bump{animation:bump .35s ease}
 
   /* ---------- hero ---------- */
   .hero{padding:78px 0 56px;border-bottom:1px solid var(--line)}
@@ -85,6 +87,9 @@
     transition:transform .2s ease,box-shadow .2s ease;
   }
   .card:hover{transform:translateY(-3px);box-shadow:0 14px 30px -18px rgba(30,43,34,.4)}
+  .thumb{height:128px;border-radius:10px;margin-bottom:16px;position:relative;overflow:hidden;border:1px solid var(--line);display:grid;place-items:center}
+  .thumb .bean{width:92px;height:92px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.2))}
+  .thumb .roastpill{position:absolute;bottom:8px;right:8px;font-family:"Spline Sans Mono",monospace;font-size:10px;letter-spacing:.08em;text-transform:uppercase;background:rgba(30,43,34,.34);color:#F6F3EA;padding:3px 9px;border-radius:999px;backdrop-filter:blur(2px)}
   .card .origin{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-soft)}
   .card h3{font-family:"Fraunces",serif;font-weight:600;font-size:24px;margin:5px 0 14px;letter-spacing:-.01em}
 
@@ -100,7 +105,8 @@
     border:1px solid var(--line);border-radius:6px;padding:3px 8px;color:var(--ink-soft);
   }
   .specs{display:flex;justify-content:space-between;font-size:13px;color:var(--ink-soft);padding-top:14px;border-top:1px solid var(--line);margin-top:auto}
-  .card .foot{display:flex;align-items:center;justify-content:space-between;margin-top:16px}
+  .card .foot{display:flex;align-items:center;justify-content:space-between;margin-top:16px;min-height:40px}
+  .card .foot .qty{margin-top:0}
   .price{font-family:"Spline Sans Mono",monospace;font-size:19px;font-weight:500;color:var(--ink)}
   .add{
     background:var(--accent);color:#241a06;border:none;font:inherit;font-weight:600;font-size:14px;
@@ -140,6 +146,9 @@
   .subtotal{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
   .subtotal .s{font-family:"Fraunces",serif;font-size:20px;font-weight:600}
   .subtotal .v{font-family:"Spline Sans Mono",monospace;font-size:20px;font-weight:500}
+  .progress{height:6px;background:var(--line);border-radius:999px;overflow:hidden;margin-bottom:9px}
+  .progress .fill{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .35s ease}
+  .progress.done .fill{background:var(--accent-deep)}
   .dfoot .ship{font-size:12.5px;color:var(--ink-soft);margin-bottom:16px}
   .checkout{width:100%;background:var(--ink);color:var(--paper);border:none;font:inherit;font-weight:600;font-size:15px;padding:15px;border-radius:999px;cursor:pointer;transition:opacity .18s}
   .checkout:hover{opacity:.9}
@@ -223,6 +232,7 @@
       <span class="s">Subtotal</span>
       <span class="v" id="subtotal">$0.00</span>
     </div>
+    <div class="progress" id="progress" aria-hidden="true"><span class="fill" id="progressFill"></span></div>
     <p class="ship" id="ship">Add $45.00 more for free shipping.</p>
     <button class="checkout" id="checkout" disabled>Checkout</button>
   </div>
@@ -244,8 +254,18 @@
     {id:"sum", name:"Lintong", origin:"Sumatra", roast:5, alt:"1,300m", process:"Wet-hulled", price:20, notes:["Cedar","Molasses","Tobacco"]},
   ];
 
-  const cart = {}; // id -> qty
   const FREE_SHIP = 45;
+  const CART_KEY = "meridian-cart";
+
+  // load persisted cart, dropping any ids no longer in the roster
+  let cart = {}; // id -> qty
+  try {
+    const saved = JSON.parse(localStorage.getItem(CART_KEY) || "{}");
+    for (const id in saved) {
+      if (products.some(p => p.id === id) && saved[id] > 0) cart[id] = saved[id];
+    }
+  } catch (e) { cart = {}; }
+  const saveCart = () => { try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (e) {} };
 
   const $ = s => document.querySelector(s);
   const grid = $("#grid");
@@ -258,7 +278,17 @@
       `<span class="dot ${n<=p.roast?'on':''}" style="${n<=p.roast?`background:${roastColors[p.roast-1]}`:''}"></span>`
     ).join("");
     const tags = p.notes.map(n => `<span>${n}</span>`).join("");
+    const rc = roastColors[p.roast-1];
+    const bg = `radial-gradient(130% 130% at 28% 22%, color-mix(in srgb, ${rc} 55%, #fff) 0%, ${rc} 56%, color-mix(in srgb, ${rc} 72%, #000) 100%)`;
     card.innerHTML = `
+      <div class="thumb" style="background:${bg}">
+        <svg class="bean" viewBox="0 0 120 120" aria-hidden="true" fill="none"
+             stroke="rgba(246,243,234,.62)" stroke-width="6" stroke-linecap="round">
+          <ellipse cx="60" cy="60" rx="30" ry="44" transform="rotate(32 60 60)"/>
+          <path d="M60 22 C 46 45, 74 75, 60 98"/>
+        </svg>
+        <span class="roastpill">${roastNames[p.roast]}</span>
+      </div>
       <div class="origin">${p.origin}</div>
       <h3>${p.name}</h3>
       <div class="roast">
@@ -269,19 +299,22 @@
       <div class="specs"><span>${p.alt} · ${p.process}</span><span>250g</span></div>
       <div class="foot">
         <span class="price">$${p.price.toFixed(2)}</span>
-        <button class="add" data-id="${p.id}">Add to cart</button>
+        <span class="action" data-act="${p.id}"></span>
       </div>`;
     grid.appendChild(card);
   });
 
   // cart logic
-  function add(id){ cart[id] = (cart[id]||0)+1; render(); toast(`${products.find(p=>p.id===id).name} added`); }
+  function add(id){ cart[id] = (cart[id]||0)+1; render(); bumpCount(); toast(`${products.find(p=>p.id===id).name} added`); }
+  function bumpCount(){ const c=$("#cartCount"); c.classList.remove("bump"); void c.offsetWidth; c.classList.add("bump"); }
   function setQty(id,q){ if(q<=0) delete cart[id]; else cart[id]=q; render(); }
 
   function render(){
     const ids = Object.keys(cart);
     const count = ids.reduce((s,id)=>s+cart[id],0);
     const subtotal = ids.reduce((s,id)=>s+cart[id]*products.find(p=>p.id===id).price,0);
+
+    saveCart();
 
     $("#cartCount").textContent = count;
     $("#subtotal").textContent = "$"+subtotal.toFixed(2);
@@ -291,6 +324,20 @@
     $("#ship").textContent = count===0 ? "Add $45.00 more for free shipping."
       : remaining>0 ? `Add $${remaining.toFixed(2)} more for free shipping.`
       : "You've unlocked free shipping. ✓";
+
+    const pct = Math.min(100, (subtotal / FREE_SHIP) * 100);
+    $("#progressFill").style.width = pct + "%";
+    $("#progress").classList.toggle("done", remaining <= 0 && count > 0);
+
+    // sync each product card: "Add to cart" -> quantity stepper once in cart
+    products.forEach(p => {
+      const slot = document.querySelector(`[data-act="${p.id}"]`);
+      if(!slot) return;
+      const q = cart[p.id] || 0;
+      slot.innerHTML = q > 0
+        ? `<span class="qty"><button data-dec="${p.id}" aria-label="Decrease quantity">−</button><span>${q}</span><button data-inc="${p.id}" aria-label="Increase quantity">+</button></span>`
+        : `<button class="add" data-id="${p.id}">Add to cart</button>`;
+    });
 
     const items = $("#items");
     if(count===0){ items.innerHTML = `<p class="empty">Your cart is empty.<br>The roster's just to the left.</p>`; return; }
@@ -316,8 +363,27 @@
 
   // drawer
   const overlay=$("#overlay"), drawer=$("#drawer");
-  function openCart(){ overlay.classList.add("open"); drawer.classList.add("open"); drawer.setAttribute("aria-hidden","false"); }
-  function closeCart(){ overlay.classList.remove("open"); drawer.classList.remove("open"); drawer.setAttribute("aria-hidden","true"); }
+  let lastFocused=null;
+  function openCart(){
+    lastFocused=document.activeElement;
+    overlay.classList.add("open"); drawer.classList.add("open"); drawer.setAttribute("aria-hidden","false");
+    document.body.style.overflow="hidden";
+    $("#closeCart").focus();
+  }
+  function closeCart(){
+    overlay.classList.remove("open"); drawer.classList.remove("open"); drawer.setAttribute("aria-hidden","true");
+    document.body.style.overflow="";
+    if(lastFocused && lastFocused.focus) lastFocused.focus();
+  }
+  // keep Tab focus inside the open drawer
+  drawer.addEventListener("keydown", e=>{
+    if(e.key!=="Tab" || !drawer.classList.contains("open")) return;
+    const f=drawer.querySelectorAll('button:not([disabled]), [href], input, [tabindex]:not([tabindex="-1"])');
+    if(!f.length) return;
+    const first=f[0], last=f[f.length-1];
+    if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); }
+  });
 
   // toast
   let toastTimer;
